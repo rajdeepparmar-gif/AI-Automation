@@ -1,1 +1,0 @@
-Sample text file created for Issue #30 (Task 1).
