@@ -1,16 +1,13 @@
-# Autonomous PR Workflow Rules
+# Autonomous Agent Workflow Rules
 
 ## Branching & Git
-- Always run `$env:GIT_TERMINAL_PROMPT=0; git checkout main; git pull origin main` before starting work.
-- Create a new branch named `feat/issue-<number>-<short-slug>` (or `fix/issue-<number>-<short-slug>`).
-- Never commit directly to `main`.
+- Work ONLY inside the current task worktree and branch already created and checked out by the workstation runner; do NOT run `git checkout main`, `git checkout -b`, or `git switch -c`.
+- Never commit directly to `main`, `master`, `development`, `develop`, or the task's base branch.
+- Ensure all changes are cleanly staged and committed to the current checked-out working branch with a clear conventional commit message (`feat: ...` or `fix: ...`) before finishing.
 
 ## Coding & Verification
 - Follow existing architecture, coding standards, and conventions in this repository.
-- Run the full build and test suite (`npm run build` / `dotnet test`) and fix any errors before pushing.
+- If the repository has a build or test suite (`npm run build` / `pnpm build` / `dotnet test`), run it and fix any errors before your final commit.
 
-## Pull Request
-- Push the branch using `$env:GIT_TERMINAL_PROMPT=0; git push -u origin <branch-name>`.
-- Do NOT use the interactive MCP Pull Request form. Create the Pull Request directly via the terminal using:
-  `gh pr create --base main --head <branch-name> --title "<pr-title>" --body "Closes #<number>"`
-- Capture the resulting PR URL, post it as a comment on the issue via `gh issue comment <number> --body "Created PR: <pr-url>"`, and update the Project board card status to "In Review".   
+## Completion & Pull Request Hand-off
+- Do NOT run `git push`, `gh pr create`, `gh issue comment`, or update GitHub Project board statuses manually—the workstation runner and portal backend handle pushing, Pull Request creation (targeting the selected base branch with the requested PR title/description), issue commenting, and `In Review` / `Agent Failure` board transitions automatically after your final commit.
