@@ -73,6 +73,7 @@ public sealed class AuthWebApplicationFactory : WebApplicationFactory<Program>, 
     public const string AllowedOrigin = "https://localhost:5001";
 
     private readonly string _databaseName = $"MyCompanyAuthTests_{Guid.NewGuid():N}";
+    private readonly string _environment;
     private readonly Action<IServiceCollection>? _configureTestServices;
     private readonly Dictionary<string, string?> _extraConfig;
 
@@ -88,15 +89,17 @@ public sealed class AuthWebApplicationFactory : WebApplicationFactory<Program>, 
 
     internal AuthWebApplicationFactory(
         Dictionary<string, string?>? extraConfig = null,
-        Action<IServiceCollection>? configureTestServices = null)
+        Action<IServiceCollection>? configureTestServices = null,
+        string environment = "Development")
     {
         _extraConfig = extraConfig ?? new Dictionary<string, string?>();
         _configureTestServices = configureTestServices;
+        _environment = environment;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Development");
+        builder.UseEnvironment(_environment);
 
         builder.ConfigureAppConfiguration((_, config) =>
         {

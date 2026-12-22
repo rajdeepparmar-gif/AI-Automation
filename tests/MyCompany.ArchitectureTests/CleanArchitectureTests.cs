@@ -84,4 +84,18 @@ public sealed class CleanArchitectureTests
 
         Assert.Equal(["Login", "Refresh"], actionNames);
     }
+
+    [Fact]
+    public void ApiControllers_AllHaveApiControllerAttribute()
+    {
+        Type[] controllerTypes = ApiAssembly.GetTypes()
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
+            .ToArray();
+
+        Assert.NotEmpty(controllerTypes);
+        foreach (Type controller in controllerTypes)
+        {
+            Assert.NotNull(controller.GetCustomAttribute<ApiControllerAttribute>());
+        }
+    }
 }

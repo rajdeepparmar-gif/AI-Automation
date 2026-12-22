@@ -11,6 +11,7 @@ using Microsoft.IdentityModel.Tokens;
 using MyCompany.Api.Contracts;
 using MyCompany.Api.Filters;
 using MyCompany.Api.Middleware;
+using MyCompany.Api.OpenApi;
 using MyCompany.Api.Security;
 using MyCompany.Application.Abstractions;
 using MyCompany.Application.Options;
@@ -44,7 +45,12 @@ builder.Services.AddControllers()
         };
     });
 
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi("v1", options =>
+{
+    options.AddDocumentTransformer<AuthOpenApiDocumentTransformer>();
+    options.AddOperationTransformer<AuthOpenApiOperationTransformer>();
+    options.AddSchemaTransformer<AuthOpenApiSchemaTransformer>();
+});
 
 // Strict CORS allowlist (bound lazily so test host configuration overrides apply)
 builder.Services.AddCors();
@@ -225,7 +231,11 @@ app.UseMiddleware<GlobalExceptionMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/openapi/v1.json", "MyCompany API v1");
+    });
 }
 
 app.UseMiddleware<AuthRequestGuardMiddleware>();
