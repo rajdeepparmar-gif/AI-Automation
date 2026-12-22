@@ -1,0 +1,20 @@
+## .NET / Visual Studio
+bin/
+obj/
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+coverage/
+*.trx
+*.coverage
+*.coveragexml
+publish/
+artifacts/
+
+## Secrets / Local overrides
+appsettings.Local.json
+secrets.json
