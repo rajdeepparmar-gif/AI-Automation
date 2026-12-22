@@ -6,6 +6,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using MyCompany.Api.Contracts;
@@ -16,6 +17,7 @@ using MyCompany.Application.Abstractions;
 using MyCompany.Application.Options;
 using MyCompany.Domain.Constants;
 using MyCompany.Infrastructure;
+using MyCompany.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -226,6 +228,10 @@ app.UseMiddleware<GlobalExceptionMiddleware>();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+
+    using IServiceScope scope = app.Services.CreateScope();
+    AppDbContext dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await dbContext.Database.MigrateAsync();
 }
 
 app.UseMiddleware<AuthRequestGuardMiddleware>();
