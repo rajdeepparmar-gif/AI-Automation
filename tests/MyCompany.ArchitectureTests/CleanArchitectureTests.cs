@@ -84,4 +84,34 @@ public sealed class CleanArchitectureTests
 
         Assert.Equal(["Login", "Refresh"], actionNames);
     }
+
+    [Fact]
+    public void ApiControllers_HaveApiControllerAttribute()
+    {
+        Type[] controllerTypes = ApiAssembly.GetTypes()
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
+            .ToArray();
+
+        Assert.All(controllerTypes, controller =>
+            Assert.NotNull(controller.GetCustomAttribute<ApiControllerAttribute>()));
+    }
+
+    [Fact]
+    public void NonProgramApiTypes_DoNotDependOnInfrastructure()
+    {
+        Type[] nonProgramTypes = ApiAssembly.GetTypes()
+            .Where(t => t != typeof(Program))
+            .ToArray();
+
+        foreach (Type type in nonProgramTypes)
+        {
+            foreach (ConstructorInfo ctor in type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+            {
+                foreach (ParameterInfo param in ctor.GetParameters())
+                {
+                    Assert.DoesNotContain("MyCompany.Infrastructure", param.ParameterType.Namespace ?? string.Empty);
+                }
+            }
+        }
+    }
 }

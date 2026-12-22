@@ -11,6 +11,7 @@ using Microsoft.IdentityModel.Tokens;
 using MyCompany.Api.Contracts;
 using MyCompany.Api.Filters;
 using MyCompany.Api.Middleware;
+using MyCompany.Api.OpenApi;
 using MyCompany.Api.Security;
 using MyCompany.Application.Abstractions;
 using MyCompany.Application.Options;
@@ -26,6 +27,7 @@ builder.Services.Configure<LockoutOptions>(builder.Configuration.GetSection(Lock
 builder.Services.Configure<AuthCookieOptions>(builder.Configuration.GetSection(AuthCookieOptions.SectionName));
 builder.Services.Configure<AuthSecurityOptions>(builder.Configuration.GetSection(AuthSecurityOptions.SectionName));
 builder.Services.Configure<AuthRateLimitOptions>(builder.Configuration.GetSection(AuthRateLimitOptions.SectionName));
+builder.Services.Configure<DevSeedOptions>(builder.Configuration.GetSection(DevSeedOptions.SectionName));
 
 builder.Services.AddInfrastructure(builder.Configuration);
 
@@ -44,7 +46,12 @@ builder.Services.AddControllers()
         };
     });
 
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi("v1", options =>
+{
+    options.AddDocumentTransformer<AuthOpenApiDocumentTransformer>();
+    options.AddOperationTransformer<AuthOpenApiOperationTransformer>();
+    options.AddSchemaTransformer<AuthOpenApiSchemaTransformer>();
+});
 
 // Strict CORS allowlist (bound lazily so test host configuration overrides apply)
 builder.Services.AddCors();
@@ -225,7 +232,15 @@ app.UseMiddleware<GlobalExceptionMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/openapi/v1.json", "MyCompany API v1");
+    });
+
+    await using AsyncServiceScope seedScope = app.Services.CreateAsyncScope();
+    IDevelopmentUserSeeder developmentUserSeeder = seedScope.ServiceProvider.GetRequiredService<IDevelopmentUserSeeder>();
+    await developmentUserSeeder.SeedAsync(app.Lifetime.ApplicationStopping);
 }
 
 app.UseMiddleware<AuthRequestGuardMiddleware>();
