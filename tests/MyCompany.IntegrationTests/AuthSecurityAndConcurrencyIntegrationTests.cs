@@ -14,37 +14,46 @@ namespace MyCompany.IntegrationTests;
 public sealed class AuthSecurityAndConcurrencyIntegrationTests
 {
     [Fact]
-    public async Task CsrfProtection_EnforcesHeaderAndAllowlistedOriginOrReferer()
+    public async Task CsrfProtection_EnforcesHeaderAndAllowlistedOriginOrRefererOnRefreshWhileAllowingDirectLogin()
     {
         await using var factory = new AuthWebApplicationFactory();
         await factory.InitializeAsync();
         await factory.SeedUserAsync("csrf_u", "csrf@example.com", "Pass123!");
         using HttpClient client = factory.CreateHttpsClient();
 
-        // Missing X-CSRF-Protection -> 403
+        // Direct API login without X-CSRF-Protection or Origin/Referer -> 200 with HttpOnly cookies
+        using HttpResponseMessage directLogin = await client.SendAsync(
+            HttpTestHelpers.CreateLoginRequest(
+                new { identifier = "csrf_u", password = "Pass123!" },
+                origin: null,
+                csrfHeader: null));
+        Assert.Equal(HttpStatusCode.OK, directLogin.StatusCode);
+        string rawRefresh = HttpTestHelpers.ParseSetCookies(directLogin)["MyCompany.RefreshToken"].Value;
+
+        // Refresh missing X-CSRF-Protection -> 403
         using HttpResponseMessage missingCsrf = await client.SendAsync(
-            HttpTestHelpers.CreateLoginRequest(new { identifier = "csrf_u", password = "Pass123!" }, csrfHeader: null));
+            HttpTestHelpers.CreateRefreshRequest(rawRefresh, csrfHeader: null));
         Assert.Equal(HttpStatusCode.Forbidden, missingCsrf.StatusCode);
 
-        // "null" Origin -> 403
+        // Refresh with "null" Origin -> 403
         using HttpResponseMessage nullOrigin = await client.SendAsync(
-            HttpTestHelpers.CreateLoginRequest(new { identifier = "csrf_u", password = "Pass123!" }, origin: "null"));
+            HttpTestHelpers.CreateRefreshRequest(rawRefresh, origin: "null"));
         Assert.Equal(HttpStatusCode.Forbidden, nullOrigin.StatusCode);
 
-        // Disallowed Origin -> 403
+        // Refresh with disallowed Origin -> 403
         using HttpResponseMessage evilOrigin = await client.SendAsync(
-            HttpTestHelpers.CreateLoginRequest(new { identifier = "csrf_u", password = "Pass123!" }, origin: "https://evil.example"));
+            HttpTestHelpers.CreateRefreshRequest(rawRefresh, origin: "https://evil.example"));
         Assert.Equal(HttpStatusCode.Forbidden, evilOrigin.StatusCode);
 
-        // Missing both Origin and Referer -> 403
+        // Refresh missing both Origin and Referer -> 403
         using HttpResponseMessage missingOriginAndReferer = await client.SendAsync(
-            HttpTestHelpers.CreateRawLoginRequest("{\"identifier\":\"csrf_u\",\"password\":\"Pass123!\"}", origin: null, referer: null));
+            HttpTestHelpers.CreateRefreshRequest(rawRefresh, origin: null, referer: null));
         Assert.Equal(HttpStatusCode.Forbidden, missingOriginAndReferer.StatusCode);
 
-        // Referer fallback from allowlisted origin + X-CSRF-Protection -> 200
+        // Refresh with Referer fallback from allowlisted origin + X-CSRF-Protection -> 200
         using HttpResponseMessage validReferer = await client.SendAsync(
-            HttpTestHelpers.CreateRawLoginRequest(
-                "{\"identifier\":\"csrf_u\",\"password\":\"Pass123!\"}",
+            HttpTestHelpers.CreateRefreshRequest(
+                rawRefresh,
                 origin: null,
                 referer: $"{AuthWebApplicationFactory.AllowedOrigin}/login"));
         Assert.Equal(HttpStatusCode.OK, validReferer.StatusCode);
