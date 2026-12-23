@@ -27,16 +27,14 @@ public sealed class AuthController(
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]
-    [ServiceFilter(typeof(AuthCsrfValidationFilter))]
     [ServiceFilter(typeof(RequireJsonContentTypeFilter))]
     [ProducesResponseType(typeof(ApiDataResponse<LoginUserDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiValidationErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiMessageResponse), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(ApiMessageResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiMessageResponse), StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType(typeof(ApiMessageResponse), StatusCodes.Status415UnsupportedMediaType)]
     [ProducesResponseType(typeof(ApiMessageResponse), StatusCodes.Status429TooManyRequests)]
-    public async Task<IActionResult> Login([FromBody] LoginRequest? request, CancellationToken ct)
+    public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken ct)
     {
         SetNoStoreHeaders();
 

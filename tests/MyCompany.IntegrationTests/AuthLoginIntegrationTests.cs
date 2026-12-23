@@ -210,6 +210,49 @@ public sealed class AuthLoginIntegrationTests(AuthWebApplicationFactory factory)
         Assert.Null(resetUser.FailedLoginWindowStartUtc);
     }
 
+    [Fact]
+    public async Task Login_WithoutCsrfOrOriginHeaders_StoresTokensInHttpOnlyCookiesOnlyOnSuccess()
+    {
+        await factory.SeedUserAsync("api_client_u", "apiclient@example.com", "RightPass!1");
+        using HttpClient client = factory.CreateHttpsClient();
+
+        using HttpResponseMessage failedResp = await client.SendAsync(
+            HttpTestHelpers.CreateLoginRequest(
+                new { identifier = "api_client_u", password = "WrongPassword!", rememberMe = true },
+                origin: null,
+                csrfHeader: null));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, failedResp.StatusCode);
+        Assert.Empty(HttpTestHelpers.ParseSetCookies(failedResp));
+
+        using HttpResponseMessage successResp = await client.SendAsync(
+            HttpTestHelpers.CreateLoginRequest(
+                new { identifier = "api_client_u", password = "RightPass!1", rememberMe = true },
+                origin: null,
+                csrfHeader: null));
+
+        Assert.Equal(HttpStatusCode.OK, successResp.StatusCode);
+        string body = await successResp.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("token", body, StringComparison.OrdinalIgnoreCase);
+
+        Dictionary<string, ParsedCookie> cookies = HttpTestHelpers.ParseSetCookies(successResp);
+        Assert.True(cookies.TryGetValue("MyCompany.AccessToken", out ParsedCookie? access));
+        Assert.True(cookies.TryGetValue("MyCompany.RefreshToken", out ParsedCookie? refresh));
+        Assert.True(access.HttpOnly);
+        Assert.True(access.Secure);
+        Assert.Equal("/", access.Path);
+        Assert.Equal("strict", access.SameSite, ignoreCase: true);
+        Assert.Null(access.Expires);
+        Assert.False(string.IsNullOrWhiteSpace(access.Value));
+
+        Assert.True(refresh.HttpOnly);
+        Assert.True(refresh.Secure);
+        Assert.Equal("/api/v1/auth", refresh.Path);
+        Assert.Equal("strict", refresh.SameSite, ignoreCase: true);
+        Assert.NotNull(refresh.Expires);
+        Assert.False(string.IsNullOrWhiteSpace(refresh.Value));
+    }
+
     private static async Task<string> SendAndGetBody(HttpClient client, string identifier, string password)
     {
         using HttpResponseMessage resp = await client.SendAsync(
