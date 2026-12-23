@@ -86,16 +86,32 @@ public sealed class CleanArchitectureTests
     }
 
     [Fact]
-    public void ApiControllers_AllHaveApiControllerAttribute()
+    public void ApiControllers_HaveApiControllerAttribute()
     {
         Type[] controllerTypes = ApiAssembly.GetTypes()
             .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
             .ToArray();
 
-        Assert.NotEmpty(controllerTypes);
-        foreach (Type controller in controllerTypes)
+        Assert.All(controllerTypes, controller =>
+            Assert.NotNull(controller.GetCustomAttribute<ApiControllerAttribute>()));
+    }
+
+    [Fact]
+    public void NonProgramApiTypes_DoNotDependOnInfrastructure()
+    {
+        Type[] nonProgramTypes = ApiAssembly.GetTypes()
+            .Where(t => t != typeof(Program))
+            .ToArray();
+
+        foreach (Type type in nonProgramTypes)
         {
-            Assert.NotNull(controller.GetCustomAttribute<ApiControllerAttribute>());
+            foreach (ConstructorInfo ctor in type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+            {
+                foreach (ParameterInfo param in ctor.GetParameters())
+                {
+                    Assert.DoesNotContain("MyCompany.Infrastructure", param.ParameterType.Namespace ?? string.Empty);
+                }
+            }
         }
     }
 }

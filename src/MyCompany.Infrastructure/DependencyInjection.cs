@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
         services.AddScoped<IAuditLogWriter, AuditLogWriter>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IDevelopmentUserSeeder, DevelopmentUserSeeder>();
 
         return services;
     }

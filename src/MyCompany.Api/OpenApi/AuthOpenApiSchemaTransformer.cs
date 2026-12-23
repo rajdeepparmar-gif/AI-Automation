@@ -19,7 +19,6 @@ internal sealed class AuthOpenApiSchemaTransformer : IOpenApiSchemaTransformer
 
         schema.Type = JsonSchemaType.Object;
         schema.Properties ??= new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal);
-
         var identifierSchema = new OpenApiSchema
         {
             Type = JsonSchemaType.String,

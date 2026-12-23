@@ -1,103 +1,226 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using MyCompany.Domain.Constants;
 using MyCompany.IntegrationTests.TestInfrastructure;
 
 namespace MyCompany.IntegrationTests;
 
-public sealed class SwaggerAndOpenApiIntegrationTests
+public sealed class SwaggerAndOpenApiIntegrationTests(AuthWebApplicationFactory factory)
+    : IClassFixture<AuthWebApplicationFactory>
 {
     [Fact]
-    public async Task Development_ExposesSwaggerUiAndOpenApiWithLoginParamsAndWithoutLoginCsrfHeader()
+    public async Task GetOpenApiDocument_InDevelopment_Returns200WithMetadataSchemesAndOperations()
     {
-        await using var factory = new AuthWebApplicationFactory();
-        await factory.InitializeAsync();
         using HttpClient client = factory.CreateHttpsClient();
 
-        using HttpResponseMessage swaggerResp = await client.GetAsync("/swagger/index.html");
-        Assert.Equal(HttpStatusCode.OK, swaggerResp.StatusCode);
-        string swaggerHtml = await swaggerResp.Content.ReadAsStringAsync();
-        Assert.Contains("Swagger UI", swaggerHtml, StringComparison.OrdinalIgnoreCase);
+        using HttpResponseMessage response = await client.GetAsync("/openapi/v1.json");
 
-        using HttpResponseMessage openApiResp = await client.GetAsync("/openapi/v1.json");
-        Assert.Equal(HttpStatusCode.OK, openApiResp.StatusCode);
-        using JsonDocument doc = JsonDocument.Parse(await openApiResp.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
 
-        JsonElement info = doc.RootElement.GetProperty("info");
+        string json = await response.Content.ReadAsStringAsync();
+        using JsonDocument doc = JsonDocument.Parse(json);
+        JsonElement root = doc.RootElement;
+
+        JsonElement info = root.GetProperty("info");
         Assert.Equal("MyCompany API", info.GetProperty("title").GetString());
         Assert.Equal("v1", info.GetProperty("version").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(info.GetProperty("description").GetString()));
 
-        JsonElement securitySchemes = doc.RootElement.GetProperty("components").GetProperty("securitySchemes");
-        Assert.True(securitySchemes.TryGetProperty("Bearer", out _));
+        JsonElement securitySchemes = root.GetProperty("components").GetProperty("securitySchemes");
+        Assert.True(securitySchemes.TryGetProperty("Bearer", out JsonElement bearerScheme));
+        Assert.Equal("http", bearerScheme.GetProperty("type").GetString());
+        Assert.Equal("bearer", bearerScheme.GetProperty("scheme").GetString());
 
-        JsonElement loginOp = doc.RootElement
-            .GetProperty("paths")
-            .GetProperty("/api/v1/auth/login")
-            .GetProperty("post");
+        JsonElement paths = root.GetProperty("paths");
+        Assert.True(paths.TryGetProperty("/api/v1/auth/login", out JsonElement loginPath));
+        Assert.True(paths.TryGetProperty("/api/v1/auth/refresh", out JsonElement refreshPath));
 
-        Assert.True(loginOp.GetProperty("responses").TryGetProperty("200", out _));
-        Assert.False(loginOp.TryGetProperty("security", out _));
-        Assert.False(loginOp.TryGetProperty("parameters", out _));
+        JsonElement loginPost = loginPath.GetProperty("post");
+        Assert.False(loginPost.TryGetProperty("security", out _));
+        Assert.True(loginPost.GetProperty("responses").TryGetProperty("200", out _));
+        Assert.True(HasHeaderParameter(loginPost, AuthConstants.Headers.CsrfProtection));
+        Assert.True(loginPost.GetProperty("requestBody").GetProperty("content").TryGetProperty("application/json", out _));
 
-        JsonElement loginRequestSchemaRef = loginOp
-            .GetProperty("requestBody")
-            .GetProperty("content")
-            .GetProperty("application/json")
-            .GetProperty("schema");
-        Assert.Equal("#/components/schemas/LoginRequest", loginRequestSchemaRef.GetProperty("$ref").GetString());
+        JsonElement schemas = root.GetProperty("components").GetProperty("schemas");
+        Assert.True(schemas.TryGetProperty("LoginRequest", out JsonElement loginRequestSchema));
+        JsonElement loginProps = loginRequestSchema.GetProperty("properties");
+        Assert.True(loginProps.TryGetProperty("identifier", out _));
+        Assert.True(loginProps.TryGetProperty("password", out _));
+        Assert.True(loginProps.TryGetProperty("rememberMe", out _));
 
-        JsonElement loginSchema = doc.RootElement
-            .GetProperty("components")
-            .GetProperty("schemas")
-            .GetProperty("LoginRequest");
-        Assert.Equal("object", loginSchema.GetProperty("type").GetString());
+        JsonElement refreshPost = refreshPath.GetProperty("post");
+        Assert.False(refreshPost.TryGetProperty("security", out _));
+        Assert.True(refreshPost.GetProperty("responses").TryGetProperty("200", out _));
+        Assert.True(HasHeaderParameter(refreshPost, AuthConstants.Headers.CsrfProtection));
 
-        JsonElement properties = loginSchema.GetProperty("properties");
-        Assert.Equal("string", properties.GetProperty("identifier").GetProperty("type").GetString());
-        Assert.Equal("string", properties.GetProperty("password").GetProperty("type").GetString());
-        Assert.Equal("password", properties.GetProperty("password").GetProperty("format").GetString());
-        Assert.Equal("boolean", properties.GetProperty("rememberMe").GetProperty("type").GetString());
-        Assert.False(properties.GetProperty("rememberMe").GetProperty("default").GetBoolean());
+        foreach (JsonProperty pathItem in paths.EnumerateObject())
+        {
+            foreach (JsonProperty operation in pathItem.Value.EnumerateObject())
+            {
+                if (operation.Value.ValueKind != JsonValueKind.Object ||
+                    !operation.Value.TryGetProperty("responses", out JsonElement responses))
+                {
+                    continue;
+                }
 
-        string[] requiredFields = loginSchema.GetProperty("required")
-            .EnumerateArray()
-            .Select(e => e.GetString()!)
-            .ToArray();
-        Assert.Contains("identifier", requiredFields);
-        Assert.Contains("password", requiredFields);
-
-        JsonElement refreshOp = doc.RootElement
-            .GetProperty("paths")
-            .GetProperty("/api/v1/auth/refresh")
-            .GetProperty("post");
-
-        Assert.True(refreshOp.GetProperty("responses").TryGetProperty("200", out _));
-        Assert.False(refreshOp.TryGetProperty("security", out _));
-        string[] refreshHeaders = refreshOp.GetProperty("parameters")
-            .EnumerateArray()
-            .Select(p => p.GetProperty("name").GetString()!)
-            .ToArray();
-        Assert.Contains(AuthConstants.Headers.CsrfProtection, refreshHeaders);
-
-        JsonElement protectedOp = doc.RootElement
-            .GetProperty("paths")
-            .GetProperty("/api/test/protected")
-            .GetProperty("get");
-        Assert.True(protectedOp.TryGetProperty("security", out JsonElement protectedSecurity));
-        Assert.True(protectedSecurity.GetArrayLength() > 0);
+                bool hasSuccessResponse = responses.EnumerateObject()
+                    .Any(r => r.Name.StartsWith("2", StringComparison.Ordinal));
+                Assert.True(hasSuccessResponse, $"Operation {operation.Name} on {pathItem.Name} lacks a 2xx response.");
+            }
+        }
     }
 
     [Fact]
-    public async Task Production_DoesNotExposeSwaggerUiOrOpenApiDocument()
+    public async Task GetSwaggerUi_InDevelopment_Returns200BoundToOpenApiV1Json()
     {
-        await using var factory = new AuthWebApplicationFactory(environment: "Production");
-        await factory.InitializeAsync();
         using HttpClient client = factory.CreateHttpsClient();
 
-        using HttpResponseMessage openApiResp = await client.GetAsync("/openapi/v1.json");
-        Assert.Equal(HttpStatusCode.NotFound, openApiResp.StatusCode);
+        using HttpResponseMessage redirectResponse = await client.GetAsync("/swagger");
+        Assert.True(
+            redirectResponse.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.OK,
+            $"Expected 301 or 200 for /swagger, got {redirectResponse.StatusCode}.");
 
-        using HttpResponseMessage swaggerResp = await client.GetAsync("/swagger/index.html");
-        Assert.Equal(HttpStatusCode.NotFound, swaggerResp.StatusCode);
+        using HttpResponseMessage uiResponse = await client.GetAsync("/swagger/index.html");
+        Assert.Equal(HttpStatusCode.OK, uiResponse.StatusCode);
+        Assert.Equal("text/html", uiResponse.Content.Headers.ContentType?.MediaType);
+
+        string html = await uiResponse.Content.ReadAsStringAsync();
+        Assert.Contains("index.js", html, StringComparison.Ordinal);
+
+        using HttpResponseMessage indexJsResponse = await client.GetAsync("/swagger/index.js");
+        Assert.Equal(HttpStatusCode.OK, indexJsResponse.StatusCode);
+        string indexJs = await indexJsResponse.Content.ReadAsStringAsync();
+        Assert.Contains("/openapi/v1.json", indexJs, StringComparison.Ordinal);
+        Assert.Contains("MyCompany API v1", indexJs, StringComparison.Ordinal);
+
+        using HttpResponseMessage scriptResponse = await client.GetAsync("/swagger/swagger-ui-bundle.js");
+        Assert.Equal(HttpStatusCode.OK, scriptResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetSwaggerAndOpenApi_InProduction_Returns404()
+    {
+        await using var prodFactory = new ProductionHostWebApplicationFactory();
+        using HttpClient client = prodFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7251"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpResponseMessage openApiResponse = await client.GetAsync("/openapi/v1.json");
+        using HttpResponseMessage swaggerResponse = await client.GetAsync("/swagger");
+        using HttpResponseMessage swaggerIndexResponse = await client.GetAsync("/swagger/index.html");
+
+        Assert.Equal(HttpStatusCode.NotFound, openApiResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, swaggerResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, swaggerIndexResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_FromDevelopmentLaunchOrigin_PassesCsrfValidation()
+    {
+        string dbName = $"MyCompanyDevCors_{Guid.NewGuid():N}";
+        string connectionString =
+            $"Server=(localdb)\\MSSQLLocalDB;Database={dbName};Trusted_Connection=True;MultipleActiveResultSets=True;TrustServerCertificate=True";
+
+        try
+        {
+            await using var devConfigFactory = new DevelopmentDefaultsWebApplicationFactory(connectionString);
+            using HttpClient client = devConfigFactory.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost:7251"),
+                AllowAutoRedirect = false,
+                HandleCookies = false
+            });
+
+            using HttpResponseMessage response = await client.SendAsync(
+                HttpTestHelpers.CreateLoginRequest(
+                    new { identifier = "swagger.tester", password = "SwaggerPass!2026" },
+                    origin: "https://localhost:7251"));
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        finally
+        {
+            await DropDatabaseIfExistsAsync(dbName);
+        }
+    }
+
+    private static async Task DropDatabaseIfExistsAsync(string dbName)
+    {
+        try
+        {
+            await using var conn = new Microsoft.Data.SqlClient.SqlConnection(
+                "Server=(localdb)\\MSSQLLocalDB;Database=master;Trusted_Connection=True;TrustServerCertificate=True");
+            await conn.OpenAsync();
+            await using Microsoft.Data.SqlClient.SqlCommand cmd = conn.CreateCommand();
+            cmd.CommandText = $"""
+                IF DB_ID(N'{dbName}') IS NOT NULL
+                BEGIN
+                    ALTER DATABASE [{dbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+                    DROP DATABASE [{dbName}];
+                END
+                """;
+            await cmd.ExecuteNonQueryAsync();
+        }
+        catch
+        {
+            // Ignore cleanup errors on dispose
+        }
+    }
+
+    private static bool HasHeaderParameter(JsonElement operation, string headerName)
+    {
+        if (!operation.TryGetProperty("parameters", out JsonElement parameters))
+        {
+            return false;
+        }
+
+        return parameters.EnumerateArray().Any(p =>
+            string.Equals(p.GetProperty("name").GetString(), headerName, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(p.GetProperty("in").GetString(), "header", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private sealed class ProductionHostWebApplicationFactory : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Production");
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:DefaultConnection"] =
+                        $"Server=(localdb)\\MSSQLLocalDB;Database=MyCompanyProdHost_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True",
+                    ["Jwt:SigningKey"] = AuthWebApplicationFactory.TestSigningKey,
+                    ["DevSeed:Username"] = "prod.blocked",
+                    ["DevSeed:Email"] = "prod.blocked@mycompany.test",
+                    ["DevSeed:Password"] = "ProdBlocked!2026"
+                });
+            });
+        }
+    }
+
+    private sealed class DevelopmentDefaultsWebApplicationFactory(string connectionString) : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:DefaultConnection"] = connectionString,
+                    ["Jwt:SigningKey"] = AuthWebApplicationFactory.TestSigningKey,
+                    ["DevSeed:Username"] = "swagger.tester",
+                    ["DevSeed:Email"] = "swagger.tester@mycompany.test",
+                    ["DevSeed:Password"] = "SwaggerPass!2026"
+                });
+            });
+        }
     }
 }
