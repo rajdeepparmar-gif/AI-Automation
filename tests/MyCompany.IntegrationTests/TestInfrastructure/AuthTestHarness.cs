@@ -213,7 +213,7 @@ public sealed class AuthWebApplicationFactory : WebApplicationFactory<Program>, 
     {
         using IServiceScope scope = Services.CreateScope();
         AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.EnsureCreatedAsync();
+        await db.Database.MigrateAsync();
     }
 
     public new async Task DisposeAsync()
