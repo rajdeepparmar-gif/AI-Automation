@@ -2,5 +2,7 @@ fixture=independent
 value=baseline
 fixture=independent_29122026
 value=baseline_29122026
+issue_93_branch=feat/conflict-test-1
+issue_93_independent=updated_for_conflict_test
 fixture=independent_issue_94
 value=conflict_test_2
