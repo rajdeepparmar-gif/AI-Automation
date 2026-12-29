@@ -42,7 +42,9 @@ public sealed class SwaggerAndOpenApiIntegrationTests(AuthWebApplicationFactory 
         JsonElement loginPost = loginPath.GetProperty("post");
         Assert.False(loginPost.TryGetProperty("security", out _));
         Assert.True(loginPost.GetProperty("responses").TryGetProperty("200", out _));
-        Assert.True(HasHeaderParameter(loginPost, AuthConstants.Headers.CsrfProtection));
+        Assert.False(
+            HasHeaderParameter(loginPost, AuthConstants.Headers.CsrfProtection),
+            "Login is exempt from the CSRF header requirement under Issue #68.");
         Assert.True(loginPost.GetProperty("requestBody").GetProperty("content").TryGetProperty("application/json", out _));
 
         JsonElement schemas = root.GetProperty("components").GetProperty("schemas");
